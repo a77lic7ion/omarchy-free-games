@@ -21,9 +21,19 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 # --- artwork cache ---------------------------------------------------------
+# Refuse to write through a symlinked cache root (could redirect elsewhere).
+cache_safe() {
+  [ -d "$cache_dir" ] && [ ! -L "$cache_dir" ]
+}
+
 cache_image() {
   local url="$1"
   [ -n "$url" ] || { printf ''; return 0; }
+  if ! cache_safe; then
+    echo "shaun-free-games: cache_dir is a symlink; refusing to write art" >&2
+    printf ''
+    return 0
+  fi
   local name ext out
   name=$(printf '%s' "$url" | md5sum | cut -c1-16)
   ext="${url##*.}"
