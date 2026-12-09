@@ -156,4 +156,7 @@ while IFS= read -r row; do
   printf '%s' "$row" | jq -c --arg p "$local_img" '.image = $p'
 done < "$work/rows.jsonl" > "$work/final.jsonl"
 
+# Keep the artwork cache bounded.
+prune_cache
+
 jq -s 'unique_by(.source + "|" + .state + "|" + .title)' "$work/final.jsonl"
