@@ -45,9 +45,10 @@ cache_image() {
 prune_cache() {
   [ -d "$cache_dir" ] || return 0
   python3 - "$cache_dir" <<'PY' || true
-import os, sys, time
+import os, sys
 cache_dir = sys.argv[1]
 limit = 40 * 1024 * 1024
+IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp"}
 total = 0
 files = []
 for name in os.listdir(cache_dir):
@@ -57,6 +58,9 @@ for name in os.listdir(cache_dir):
     except OSError:
         continue
     if not os.path.isfile(p):
+        continue
+    # Only artwork images are eligible for pruning; leave other files alone.
+    if os.path.splitext(name)[1].lower() not in IMAGE_EXT:
         continue
     total += st.st_size
     files.append((st.st_mtime, p))
