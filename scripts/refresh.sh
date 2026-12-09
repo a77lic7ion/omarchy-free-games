@@ -149,10 +149,19 @@ fi
 
 # Cache each cover and point the row at the local copy.
 : > "$work/final.jsonl"
+# Prune before downloading too, so we never exceed the cap even if the
+# feed returns many new covers in one run.
+prune_cache
+local dl_budget="${FREE_GAMES_MAX_DOWNLOADS:-120}"
+dl_done=0
 while IFS= read -r row; do
   [ -n "$row" ] || continue
   img=$(printf '%s' "$row" | jq -r '.image // ""')
-  local_img=$(cache_image "$img")
+  local_img=""
+  if [ -n "$img" ] && [ "$dl_done" -lt "$dl_budget" ]; then
+    local_img=$(cache_image "$img")
+    dl_done=$((dl_done + 1))
+  fi
   printf '%s' "$row" | jq -c --arg p "$local_img" '.image = $p'
 done < "$work/rows.jsonl" > "$work/final.jsonl"
 
