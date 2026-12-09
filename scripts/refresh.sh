@@ -66,8 +66,9 @@ if total > limit:
         if total <= limit:
             break
         try:
+            sz = os.path.getsize(p)
             os.unlink(p)
-            total -= os.path.getsize(p) if os.path.exists(p) else 0
+            total -= sz
         except OSError:
             pass
 PY
