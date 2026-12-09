@@ -47,10 +47,12 @@ prune_cache() {
   local total
   total=$(du -sk "$cache_dir" 2>/dev/null | cut -f1)
   if [ "${total:-0}" -gt 40960 ]; then
-    # Delete oldest files until under limit
-    find "$cache_dir" -type f -printf '%T@ %p\n' 2>/dev/null \
-      | sort -n | awk '{print $2}' \
-      | while IFS= read -r f; do
+    # Delete oldest files until under limit. Paths may contain spaces, so
+    # process null-delimited records instead of awk-split fields.
+    find "$cache_dir" -type f -printf '%T@\0%p\0' 2>/dev/null \
+      | sort -zn \
+      | while IFS= read -r -d '' f; do
+          [ -n "$f" ] || continue
           if [ "$(du -sk "$cache_dir" 2>/dev/null | cut -f1)" -le 40960 ]; then break; fi
           rm -f "$f"
         done
