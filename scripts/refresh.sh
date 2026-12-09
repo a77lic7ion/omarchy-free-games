@@ -16,8 +16,6 @@ country="${FREE_GAMES_COUNTRY:-ZA}"
 locale="${FREE_GAMES_LOCALE:-en-US}"
 cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/shaun-free-games"
 mkdir -p "$cache_dir"
-# Resolve symlinks so pruning never touches files outside the real cache dir.
-cache_dir="$(realpath -m "$cache_dir")"
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -46,6 +44,8 @@ cache_image() {
 # --- artwork cache prune (keep under ~40 MB) --------------------------------
 prune_cache() {
   [ -d "$cache_dir" ] || return 0
+  # Refuse to prune through a symlinked cache root (could point elsewhere).
+  [ -L "$cache_dir" ] && { echo "shaun-free-games: cache_dir is a symlink; refusing to prune" >&2; return 0; }
   python3 - "$cache_dir" <<'PY' || true
 import os, sys
 cache_dir = sys.argv[1]
