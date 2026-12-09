@@ -152,7 +152,7 @@ fi
 # Prune before downloading too, so we never exceed the cap even if the
 # feed returns many new covers in one run.
 prune_cache
-local dl_budget="${FREE_GAMES_MAX_DOWNLOADS:-120}"
+dl_budget="${FREE_GAMES_MAX_DOWNLOADS:-120}"
 dl_done=0
 while IFS= read -r row; do
   [ -n "$row" ] || continue
