@@ -1,0 +1,143 @@
+#!/usr/bin/env bash
+# Free game claims for one region, from two public feeds. No account, no key.
+#
+#   Epic  : store-site-backend-static.ak.epicgames.com/freeGamesPromotions
+#   Prime : feed.eikowagenknecht.com/lootscraper_amazon_game.xml  (LootScraper)
+#
+# Cover art is downloaded once into ~/.cache/shaun-free-games and referenced by
+# local path, so the panel renders offline and never re-fetches artwork.
+#
+# Output: one JSON array of
+#   {source, state, title, url, image, start, end, error}
+
+set -uo pipefail
+
+country="${FREE_GAMES_COUNTRY:-ZA}"
+locale="${FREE_GAMES_LOCALE:-en-US}"
+cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/shaun-free-games"
+mkdir -p "$cache_dir"
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+# --- artwork cache ---------------------------------------------------------
+cache_image() {
+  local url="$1"
+  [ -n "$url" ] || { printf ''; return 0; }
+  local name ext out
+  name=$(printf '%s' "$url" | md5sum | cut -c1-16)
+  ext="${url##*.}"
+  ext="${ext%%\?*}"
+  case "$ext" in png|jpg|jpeg|webp) ;; *) ext=jpg ;; esac
+  out="$cache_dir/$name.$ext"
+  if [ ! -s "$out" ]; then
+    curl -sS --max-time 25 -o "$out.part" "$url" 2>/dev/null && mv "$out.part" "$out" || rm -f "$out.part"
+  fi
+  [ -s "$out" ] && printf '%s' "$out" || printf ''
+}
+
+# --- Epic ------------------------------------------------------------------
+curl -sS --max-time 25 -o "$work/epic.json" \
+  "https://store-site-backend-static.ak.epicgames.com/freeGamesPromotions?locale=$locale&country=$country&allowCountries=$country" \
+  2>/dev/null || true
+
+if [ -s "$work/epic.json" ]; then
+  jq -c --arg loc "$locale" '
+    .data.Catalog.searchStore.elements[]? | . as $e |
+    ([.promotions.promotionalOffers[]?.promotionalOffers[]?
+       | select(.discountSetting.discountPercentage == 0)] | first) as $now |
+    ([.promotions.upcomingPromotionalOffers[]?.promotionalOffers[]?
+       | select(.discountSetting.discountPercentage == 0)] | first) as $next |
+    [ (if $now then {
+          source: "epic", state: "now", title: $e.title,
+          url: (if ($e.offerMappings[0].pageSlug // null) then "https://store.epicgames.com/" + $loc + "/p/" + $e.offerMappings[0].pageSlug
+                elif ($e.productSlug // null) then "https://store.epicgames.com/" + $loc + "/p/" + $e.productSlug
+                else "https://store.epicgames.com/" + $loc + "/free-games" end),
+          image: (([$e.keyImages[]? | select(.type == "OfferImageWide") | .url] | first)
+                  // ([$e.keyImages[]? | select(.type == "Thumbnail") | .url] | first) // ""),
+          start: $now.startDate, end: $now.endDate } else empty end),
+      (if $next then {
+          source: "epic", state: "upcoming", title: $e.title,
+          url: (if ($e.offerMappings[0].pageSlug // null) then "https://store.epicgames.com/" + $loc + "/p/" + $e.offerMappings[0].pageSlug
+                elif ($e.productSlug // null) then "https://store.epicgames.com/" + $loc + "/p/" + $e.productSlug
+                else "https://store.epicgames.com/" + $loc + "/free-games" end),
+          image: (([$e.keyImages[]? | select(.type == "OfferImageWide") | .url] | first)
+                  // ([$e.keyImages[]? | select(.type == "Thumbnail") | .url] | first) // ""),
+          start: $next.startDate, end: $next.endDate } else empty end)
+    ] | .[]
+  ' "$work/epic.json" > "$work/epic.jsonl" 2>/dev/null || true
+fi
+
+# --- Prime Gaming / Luna ---------------------------------------------------
+curl -sS --max-time 25 -o "$work/prime.xml" \
+  "https://feed.eikowagenknecht.com/lootscraper_amazon_game.xml" 2>/dev/null || true
+
+if [ -s "$work/prime.xml" ]; then
+  python3 - "$work/prime.xml" > "$work/prime.jsonl" 2>/dev/null <<'PY' || true
+import html, json, re, sys
+
+try:
+    raw = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+except Exception:
+    sys.exit(0)
+
+for ent in re.findall(r"<entry>(.*?)</entry>", raw, re.S):
+    m = re.search(r"<title>(.*?)</title>", ent, re.S)
+    if not m:
+        continue
+    title = html.unescape(m.group(1)).strip()
+    title = re.sub(r"^Amazon Prime \([^)]*\)\s*-\s*", "", title).strip()
+    if not title:
+        continue
+
+    content = html.unescape(ent)
+    img = re.search(r'<img[^>]+src="([^"]+)"', content)
+    links = re.findall(r'href="([^"]+)"', content)
+    claim = next((l for l in links if "luna.amazon.com" in l or "gaming.amazon.com" in l), "")
+
+    text = re.sub(r"<[^>]+>", " ", content)
+    mfrom = re.search(r"Offer valid from:\s*([0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9:]+)", text)
+    mto = re.search(r"Offer valid to:\s*([0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9:]+)", text)
+
+    def iso(s):
+        s = (s or "").strip()
+        if not s:
+            return ""
+        if "T" not in s:
+            s = s.replace(" ", "T") + ":00.000Z"
+        return s
+
+    print(json.dumps({
+        "source": "prime",
+        "state": "now",
+        "title": title,
+        "url": claim,
+        "image": img.group(1) if img else "",
+        "start": iso(mfrom.group(1) if mfrom else ""),
+        "end": iso(mto.group(1) if mto else ""),
+    }))
+PY
+fi
+
+# --- merge -----------------------------------------------------------------
+: > "$work/rows.jsonl"
+for f in "$work/epic.jsonl" "$work/prime.jsonl"; do
+  [ -s "$f" ] || continue
+  cat "$f" >> "$work/rows.jsonl"
+done
+
+if [ ! -s "$work/rows.jsonl" ]; then
+  printf '[]\n'
+  exit 0
+fi
+
+# Cache each cover and point the row at the local copy.
+: > "$work/final.jsonl"
+while IFS= read -r row; do
+  [ -n "$row" ] || continue
+  img=$(printf '%s' "$row" | jq -r '.image // ""')
+  local_img=$(cache_image "$img")
+  printf '%s' "$row" | jq -c --arg p "$local_img" '.image = $p'
+done < "$work/rows.jsonl" > "$work/final.jsonl"
+
+jq -s 'unique_by(.source + "|" + .state + "|" + .title)' "$work/final.jsonl"
