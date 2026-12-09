@@ -31,7 +31,12 @@ cache_image() {
   case "$ext" in png|jpg|jpeg|webp) ;; *) ext=jpg ;; esac
   out="$cache_dir/$name.$ext"
   if [ ! -s "$out" ]; then
-    curl -sS --max-time 25 -o "$out.part" "$url" 2>/dev/null && mv "$out.part" "$out" || rm -f "$out.part"
+    # Cap each transfer and reject non-image payloads (HTML error pages).
+    curl -sS --max-time 25 --max-filesize 5242880 -o "$out.part" "$url" 2>/dev/null \
+      && case "$(file -b --mime-type "$out.part" 2>/dev/null)" in
+        image/png|image/jpeg|image/gif|image/webp) mv "$out.part" "$out" ;;
+        *) rm -f "$out.part" ;;
+      esac
   fi
   [ -s "$out" ] && printf '%s' "$out" || printf ''
 }
@@ -53,7 +58,7 @@ prune_cache() {
 }
 
 # --- Epic ------------------------------------------------------------------
-curl -sS --max-time 25 -o "$work/epic.json" \
+curl -sS --max-time 25 --max-filesize 8388608 -o "$work/epic.json" \
   "https://store-site-backend-static.ak.epicgames.com/freeGamesPromotions?locale=$locale&country=$country&allowCountries=$country" \
   2>/dev/null || true
 
@@ -85,7 +90,7 @@ if [ -s "$work/epic.json" ]; then
 fi
 
 # --- Prime Gaming / Luna ---------------------------------------------------
-curl -sS --max-time 25 -o "$work/prime.xml" \
+curl -sS --max-time 25 --max-filesize 8388608 -o "$work/prime.xml" \
   "https://feed.eikowagenknecht.com/lootscraper_amazon_game.xml" 2>/dev/null || true
 
 if [ -s "$work/prime.xml" ]; then
