@@ -44,19 +44,33 @@ cache_image() {
 # --- artwork cache prune (keep under ~40 MB) --------------------------------
 prune_cache() {
   [ -d "$cache_dir" ] || return 0
-  local total
-  total=$(du -sk "$cache_dir" 2>/dev/null | cut -f1)
-  if [ "${total:-0}" -gt 40960 ]; then
-    # Delete oldest files until under limit. Paths may contain spaces, so
-    # process null-delimited records instead of awk-split fields.
-    find "$cache_dir" -type f -printf '%T@\0%p\0' 2>/dev/null \
-      | sort -zn \
-      | while IFS= read -r -d '' f; do
-          [ -n "$f" ] || continue
-          if [ "$(du -sk "$cache_dir" 2>/dev/null | cut -f1)" -le 40960 ]; then break; fi
-          rm -f "$f"
-        done
-  fi
+  python3 - "$cache_dir" <<'PY' || true
+import os, sys, time
+cache_dir = sys.argv[1]
+limit = 40 * 1024 * 1024
+total = 0
+files = []
+for name in os.listdir(cache_dir):
+    p = os.path.join(cache_dir, name)
+    try:
+        st = os.stat(p)
+    except OSError:
+        continue
+    if not os.path.isfile(p):
+        continue
+    total += st.st_size
+    files.append((st.st_mtime, p))
+if total > limit:
+    files.sort(key=lambda t: t[0])
+    for mtime, p in files:
+        if total <= limit:
+            break
+        try:
+            os.unlink(p)
+            total -= os.path.getsize(p) if os.path.exists(p) else 0
+        except OSError:
+            pass
+PY
 }
 
 # --- Epic ------------------------------------------------------------------
