@@ -70,7 +70,7 @@ Panel {
   }
   function openLink(url) {
     if (!url) return
-    Quickshell.execDetached(["sh", "-c", "xdg-open '" + String(url) + "'"])
+    Quickshell.execDetached(["xdg-open", String(url)])
   }
 
   function imgSrc(p) {
