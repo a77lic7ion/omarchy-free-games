@@ -16,6 +16,8 @@ country="${FREE_GAMES_COUNTRY:-ZA}"
 locale="${FREE_GAMES_LOCALE:-en-US}"
 cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/shaun-free-games"
 mkdir -p "$cache_dir"
+# Resolve symlinks so pruning never touches files outside the real cache dir.
+cache_dir="$(realpath -m "$cache_dir")"
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
