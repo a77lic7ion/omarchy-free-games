@@ -36,6 +36,22 @@ cache_image() {
   [ -s "$out" ] && printf '%s' "$out" || printf ''
 }
 
+# --- artwork cache prune (keep under ~40 MB) --------------------------------
+prune_cache() {
+  [ -d "$cache_dir" ] || return 0
+  local total
+  total=$(du -sk "$cache_dir" 2>/dev/null | cut -f1)
+  if [ "${total:-0}" -gt 40960 ]; then
+    # Delete oldest files until under limit
+    find "$cache_dir" -type f -printf '%T@ %p\n' 2>/dev/null \
+      | sort -n | awk '{print $2}' \
+      | while IFS= read -r f; do
+          if [ "$(du -sk "$cache_dir" 2>/dev/null | cut -f1)" -le 40960 ]; then break; fi
+          rm -f "$f"
+        done
+  fi
+}
+
 # --- Epic ------------------------------------------------------------------
 curl -sS --max-time 25 -o "$work/epic.json" \
   "https://store-site-backend-static.ak.epicgames.com/freeGamesPromotions?locale=$locale&country=$country&allowCountries=$country" \
