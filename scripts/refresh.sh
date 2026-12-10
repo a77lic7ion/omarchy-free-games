@@ -34,10 +34,11 @@ prune_cache() {
   [ "${bytes:-0}" -le "$max_cache_bytes" ] && return 0
   while [ "${bytes:-0}" -gt "$max_cache_bytes" ]; do
     old=$(find "$cache_dir" -maxdepth 1 -type f \( -iname 'sg-*.png' -o -iname 'sg-*.jpg' -o -iname 'sg-*.jpeg' -o -iname 'sg-*.webp' \) -printf '%T@ %p\n' 2>/dev/null | sort -n | head -n1 | cut -d' ' -f2-)
-    [ -n "$old" ] || break
-    rm -f -- "$old" || break
+    [ -n "$old" ] || return 1
+    rm -f -- "$old" || return 1
     bytes=$(cache_bytes)
   done
+  return 0
 }
 
 work=$(mktemp -d)
@@ -73,10 +74,12 @@ cache_image() {
     *) printf ''; return 0 ;;
   esac
   if [ -L "$out" ]; then rm -f "$out"; fi
-  prune_cache
+  prune_cache || { printf ''; return 0; }
   if [ ! -s "$out" ]; then
-    if curl -sS --max-time 25 --max-filesize 5242880 --url "$url" -o "$out.part" 2>/dev/null; then
-      mv "$out.part" "$out" && prune_cache
+    prune_cache || { printf ''; return 0; }
+    if curl -g -sS --max-time 25 --max-filesize 5242880 --url "$url" -o "$out.part" 2>/dev/null; then
+      mv "$out.part" "$out" || { rm -f "$out.part"; printf ''; return 0; }
+      prune_cache || { rm -f "$out"; printf ''; return 0; }
     else
       rm -f "$out.part"
     fi
@@ -85,7 +88,7 @@ cache_image() {
 }
 
 # --- Epic ------------------------------------------------------------------
-curl -sS --max-time 25 --max-filesize 8388608 -o "$work/epic.json" \
+curl -g -sS --max-time 25 --max-filesize 8388608 -o "$work/epic.json" \
   "https://store-site-backend-static.ak.epicgames.com/freeGamesPromotions?locale=$locale&country=$country&allowCountries=$country" \
   2>/dev/null || true
 
@@ -121,7 +124,7 @@ if [ -s "$work/epic.jsonl" ]; then
 fi
 
 # --- Prime Gaming / Luna ---------------------------------------------------
-curl -sS --max-time 25 --max-filesize 8388608 -o "$work/prime.xml" \
+curl -g -sS --max-time 25 --max-filesize 8388608 -o "$work/prime.xml" \
   "https://feed.eikowagenknecht.com/lootscraper_amazon_game.xml" 2>/dev/null || true
 
 if [ -s "$work/prime.xml" ]; then
