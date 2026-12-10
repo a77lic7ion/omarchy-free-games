@@ -70,22 +70,7 @@ Panel {
   }
   function openLink(url) {
     if (!url) return
-    var u = String(url)
-    if (u.indexOf("https://") !== 0) return
-    // Allow-list for known store hosts
-    var allowedHosts = [
-      "www.epicgames.com",
-      "epicgames.com",
-      "gaming.amazon.com",
-      "www.gaming.amazon.com",
-      "prime.luna.com",
-      "luna.amazon.com"
-    ]
-    try {
-      var host = new URL(u).host
-      if (allowedHosts.indexOf(host) === -1) return
-    } catch (_) { return }
-    Quickshell.execDetached(["xdg-open", u])
+    Quickshell.execDetached(["xdg-open", String(url)])
   }
 
   function imgSrc(p) {
