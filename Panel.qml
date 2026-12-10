@@ -68,9 +68,22 @@ Panel {
     root.hostWidget.notifyClosing = !root.hostWidget.notifyClosing
     root.hostWidget.saveSettings()
   }
+  function safeStoreUrl(url) {
+    if (!url) return ""
+    var s = String(url).trim()
+    if (!/^https:\/\//i.test(s)) return ""
+    var m = s.match(/^https:\/\/([^\/?#]+)/i)
+    if (!m) return ""
+    var host = m[1].toLowerCase()
+    if (host.indexOf(":") >= 0 || host.indexOf("@") >= 0) return ""
+    if (host !== "store.epicgames.com" && host !== "gaming.amazon.com" && host !== "luna.amazon.com") return ""
+    return s
+  }
+
   function openLink(url) {
-    if (!url) return
-    Quickshell.execDetached(["xdg-open", String(url)])
+    var safe = root.safeStoreUrl(url)
+    if (!safe) return
+    Quickshell.execDetached(["xdg-open", safe])
   }
 
   function imgSrc(p) {

@@ -15,7 +15,30 @@ set -uo pipefail
 country="${FREE_GAMES_COUNTRY:-ZA}"
 locale="${FREE_GAMES_LOCALE:-en-US}"
 cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/shaun-free-games"
+if [ -L "$cache_dir" ]; then
+  printf 'Free Games cache directory must not be a symlink: %s\n' "$cache_dir" >&2
+  exit 1
+fi
 mkdir -p "$cache_dir"
+cache_dir=$(realpath "$cache_dir")
+
+max_entries="${FREE_GAMES_MAX_ENTRIES:-200}"
+max_cache_mb="${FREE_GAMES_CACHE_MB:-200}"
+max_cache_bytes=$((max_cache_mb * 1024 * 1024))
+
+cache_bytes() { du -sb "$cache_dir" 2>/dev/null | awk '{print $1}'; }
+
+prune_cache() {
+  local bytes old
+  bytes=$(cache_bytes)
+  [ "${bytes:-0}" -le "$max_cache_bytes" ] && return 0
+  while [ "${bytes:-0}" -gt "$max_cache_bytes" ]; do
+    old=$(find "$cache_dir" -maxdepth 1 -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' \) -printf '%T@ %p\n' 2>/dev/null | sort -n | head -n1 | cut -d' ' -f2-)
+    [ -n "$old" ] || break
+    rm -f -- "$old" || break
+    bytes=$(cache_bytes)
+  done
+}
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -30,14 +53,20 @@ cache_image() {
   ext="${ext%%\?*}"
   case "$ext" in png|jpg|jpeg|webp) ;; *) ext=jpg ;; esac
   out="$cache_dir/$name.$ext"
+  case "$out" in
+    "$cache_dir"/*) ;;
+    *) printf ''; return 0 ;;
+  esac
+  if [ -L "$out" ]; then rm -f "$out"; fi
+  prune_cache
   if [ ! -s "$out" ]; then
-    curl -sS --max-time 25 -o "$out.part" "$url" 2>/dev/null && mv "$out.part" "$out" || rm -f "$out.part"
+    curl -sS --max-time 25 --max-filesize 5242880 -o "$out.part" "$url" 2>/dev/null && mv "$out.part" "$out" || rm -f "$out.part"
   fi
   [ -s "$out" ] && printf '%s' "$out" || printf ''
 }
 
 # --- Epic ------------------------------------------------------------------
-curl -sS --max-time 25 -o "$work/epic.json" \
+curl -sS --max-time 25 --max-filesize 8388608 -o "$work/epic.json" \
   "https://store-site-backend-static.ak.epicgames.com/freeGamesPromotions?locale=$locale&country=$country&allowCountries=$country" \
   2>/dev/null || true
 
@@ -68,13 +97,20 @@ if [ -s "$work/epic.json" ]; then
   ' "$work/epic.json" > "$work/epic.jsonl" 2>/dev/null || true
 fi
 
+if [ -s "$work/epic.jsonl" ]; then
+  head -n "$max_entries" "$work/epic.jsonl" > "$work/epic.jsonl.tmp" && mv "$work/epic.jsonl.tmp" "$work/epic.jsonl"
+fi
+
 # --- Prime Gaming / Luna ---------------------------------------------------
-curl -sS --max-time 25 -o "$work/prime.xml" \
+curl -sS --max-time 25 --max-filesize 8388608 -o "$work/prime.xml" \
   "https://feed.eikowagenknecht.com/lootscraper_amazon_game.xml" 2>/dev/null || true
 
 if [ -s "$work/prime.xml" ]; then
-  python3 - "$work/prime.xml" > "$work/prime.jsonl" 2>/dev/null <<'PY' || true
+  python3 - "$work/prime.xml" "$max_entries" > "$work/prime.jsonl" 2>/dev/null <<'PY' || true
 import html, json, re, sys
+
+max_entries = int(sys.argv[2]) if len(sys.argv) > 2 else 200
+seen = 0
 
 try:
     raw = open(sys.argv[1], encoding="utf-8", errors="replace").read()
@@ -82,6 +118,8 @@ except Exception:
     sys.exit(0)
 
 for ent in re.findall(r"<entry>(.*?)</entry>", raw, re.S):
+    if seen >= max_entries:
+        break
     m = re.search(r"<title>(.*?)</title>", ent, re.S)
     if not m:
         continue
@@ -89,6 +127,7 @@ for ent in re.findall(r"<entry>(.*?)</entry>", raw, re.S):
     title = re.sub(r"^Amazon Prime \([^)]*\)\s*-\s*", "", title).strip()
     if not title:
         continue
+    seen += 1
 
     content = html.unescape(ent)
     img = re.search(r'<img[^>]+src="([^"]+)"', content)
