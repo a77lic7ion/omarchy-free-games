@@ -87,7 +87,8 @@ BarWidget {
       + ',"seen":' + JSON.stringify(seen)
       + ',"warned":' + JSON.stringify(root.warned) + '}'
     Quickshell.execDetached(["sh", "-c",
-      "mkdir -p '" + root.stateDir + "' && cat > '" + root.settingsFile + "' <<'OR_EOF'\n" + json + "\nOR_EOF"])
+      "mkdir -p \"$1\" && tmp=$(mktemp \"$1/.settings.XXXXXX\") && printf '%s' \"$2\" > \"$tmp\" && mv \"$tmp\" \"$3\"",
+            "_", root.stateDir, root.settingsFile, json])
   }
 
   // ---- data ---------------------------------------------------------------
