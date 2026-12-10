@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "shaun.free-games",
   "name": "Free Games",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "author": "Shaun Gordon",
   "license": "MIT",
   "description": "Free game claims for your region from the Epic Games Store and Amazon Prime Gaming / Luna, with cover art, refresh on open and new-title notifications. No account needed.",

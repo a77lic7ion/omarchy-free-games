@@ -239,6 +239,7 @@ Panel {
                 Text {
                   width: parent.width
                   text: modelData.title
+                  textFormat: Text.PlainText
                   color: Color.foreground
                   font.family: root.fontFamily
                   font.pixelSize: Style.font.body
@@ -328,6 +329,7 @@ Panel {
                 Text {
                   width: parent.width
                   text: modelData.title
+                  textFormat: Text.PlainText
                   color: Color.foreground
                   font.family: root.fontFamily
                   font.pixelSize: Style.font.body

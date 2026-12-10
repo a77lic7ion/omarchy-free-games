@@ -33,7 +33,7 @@ prune_cache() {
   bytes=$(cache_bytes)
   [ "${bytes:-0}" -le "$max_cache_bytes" ] && return 0
   while [ "${bytes:-0}" -gt "$max_cache_bytes" ]; do
-    old=$(find "$cache_dir" -maxdepth 1 -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' \) -printf '%T@ %p\n' 2>/dev/null | sort -n | head -n1 | cut -d' ' -f2-)
+    old=$(find "$cache_dir" -maxdepth 1 -type f \( -iname 'sg-*.png' -o -iname 'sg-*.jpg' -o -iname 'sg-*.jpeg' -o -iname 'sg-*.webp' \) -printf '%T@ %p\n' 2>/dev/null | sort -n | head -n1 | cut -d' ' -f2-)
     [ -n "$old" ] || break
     rm -f -- "$old" || break
     bytes=$(cache_bytes)
@@ -43,24 +43,43 @@ prune_cache() {
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
+artwork_url_ok() {
+  local u="$1" hostpart host
+  [[ "$u" == https://* ]] || return 1
+  [[ "$u" != *"@"* ]] || return 1
+  hostpart="${u#https://}"
+  hostpart="${hostpart%%/*}"
+  [[ "$hostpart" == *:* ]] && return 1
+  host="${hostpart,,}"
+  case "$host" in
+    m.media-amazon.com|*.amazon.com|cdn1.epicgames.com|cdn2.unrealengine.com|*.epicgames.com|*.unrealengine.com) return 0 ;;
+  esac
+  return 1
+}
+
 # --- artwork cache ---------------------------------------------------------
 cache_image() {
   local url="$1"
   [ -n "$url" ] || { printf ''; return 0; }
+  artwork_url_ok "$url" || { printf ''; return 0; }
   local name ext out
   name=$(printf '%s' "$url" | md5sum | cut -c1-16)
   ext="${url##*.}"
   ext="${ext%%\?*}"
   case "$ext" in png|jpg|jpeg|webp) ;; *) ext=jpg ;; esac
-  out="$cache_dir/$name.$ext"
+  out="$cache_dir/sg-$name.$ext"
   case "$out" in
-    "$cache_dir"/*) ;;
+    "$cache_dir"/sg-*.png|"$cache_dir"/sg-*.jpg|"$cache_dir"/sg-*.jpeg|"$cache_dir"/sg-*.webp) ;;
     *) printf ''; return 0 ;;
   esac
   if [ -L "$out" ]; then rm -f "$out"; fi
   prune_cache
   if [ ! -s "$out" ]; then
-    curl -sS --max-time 25 --max-filesize 5242880 -o "$out.part" "$url" 2>/dev/null && mv "$out.part" "$out" || rm -f "$out.part"
+    if curl -sS --max-time 25 --max-filesize 5242880 --url "$url" -o "$out.part" 2>/dev/null; then
+      mv "$out.part" "$out" && prune_cache
+    else
+      rm -f "$out.part"
+    fi
   fi
   [ -s "$out" ] && printf '%s' "$out" || printf ''
 }
